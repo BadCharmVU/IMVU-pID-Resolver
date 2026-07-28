@@ -1,0 +1,8 @@
+IMVU pID RESOLVER — local run
+=============================
+
+  cd C:\Users\serve\ansel\IMVUpIDResolver
+  dotnet run
+
+Build release:
+  dotnet build -c Release
