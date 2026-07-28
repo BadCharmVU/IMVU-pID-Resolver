@@ -1,8 +1,16 @@
 IMVU pID RESOLVER — local run
 =============================
 
-  cd C:\Users\serve\ansel\IMVUpIDResolver
-  dotnet run
+Daily test (needs .NET 8 Desktop Runtime):
+  C:\Users\serve\ansel\IMVUpIDResolver\bin\Release\net8.0-windows\IMVUpIDResolver.exe
 
-Build release:
+  Or:
+  cd C:\Users\serve\ansel\IMVUpIDResolver
   dotnet build -c Release
+  dotnet run -c Release
+
+Shipped release zip (self-contained, no separate runtime needed):
+  C:\Users\serve\ansel\IMVUpIDResolver\release\IMVUpIDResolver-v0.3.0-win-x64.zip
+
+Cleanup (same idea as other projects — remove publish/Debug clutter):
+  powershell -File .\scripts\Clean-Stale.ps1
