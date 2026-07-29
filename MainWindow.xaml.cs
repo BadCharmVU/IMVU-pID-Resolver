@@ -25,14 +25,88 @@ public partial class MainWindow : Window
     private string? _lastCopiedFromGrid;
     private bool _suppressGridCopy;
     private bool _canOfferExtendedScan;
+    private bool _layoutReady;
 
     public MainWindow()
     {
         InitializeComponent();
         ResultsGrid.ItemsSource = _rows;
-        PidInput.Focus();
         SetupPulseAnimation();
         ApplyModeUi();
+        InitAutoUpdateUi();
+    }
+
+    // Column header (32) + 3 data rows (90) + 1px borders ≈ 124. Keep in sync with XAML MinHeight.
+    private const double ResultsMinContentHeight = 32 + 30 * 3 + 2;
+
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        var state = UiLayoutStore.Load();
+        UiLayoutStore.ApplyToWindow(this, ResultsRowDef, state);
+        ResultsRowDef.MinHeight = ResultsMinContentHeight;
+        ResultsBorder.MinHeight = ResultsMinContentHeight;
+        _layoutReady = true;
+        Title = AppVersion.WindowTitle;
+        // After first layout pass, lock window min height so Auto sections cannot be clipped away.
+        Dispatcher.BeginInvoke(new Action(EnforceMinWindowHeight), DispatcherPriority.Loaded);
+        PidInput.Focus();
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_layoutReady) return;
+        // Recompute if chrome / DPI / section sizes change.
+        if (e.HeightChanged || e.WidthChanged)
+            EnforceMinWindowHeight();
+    }
+
+    /// <summary>
+    /// Window cannot shrink below: all fixed sections fully visible + results min (header+3 rows) + footer.
+    /// </summary>
+    private void EnforceMinWindowHeight()
+    {
+        if (!IsLoaded || RootGrid == null) return;
+
+        // Non-client chrome (title bar, borders)
+        var chrome = ActualHeight - RootGrid.ActualHeight;
+        if (double.IsNaN(chrome) || chrome < 0 || chrome > 120)
+            chrome = SystemParameters.WindowCaptionHeight + SystemParameters.ResizeFrameHorizontalBorderHeight * 2 + 8;
+
+        double FixedSectionHeight(FrameworkElement el)
+        {
+            if (el == null) return 0;
+            var h = el.ActualHeight;
+            if (h <= 0) h = el.DesiredSize.Height;
+            return h + el.Margin.Top + el.Margin.Bottom;
+        }
+
+        var fixedParts =
+            FixedSectionHeight(HeaderPanel) +
+            FixedSectionHeight(ModeSection) +
+            FixedSectionHeight(InputSection) +
+            FixedSectionHeight(StatusSection) +
+            FixedSectionHeight(ListSection) +
+            FixedSectionHeight(FooterBorder);
+
+        var rootPad = RootGrid.Margin.Top + RootGrid.Margin.Bottom;
+        var resultsMin = Math.Max(ResultsRowDef.MinHeight, ResultsMinContentHeight);
+        var needed = chrome + rootPad + fixedParts + resultsMin;
+
+        // Floor so first frames before measure still cannot go tiny
+        needed = Math.Max(needed, 760);
+
+        if (Math.Abs(MinHeight - needed) > 0.5)
+            MinHeight = needed;
+
+        // If current height is below new min (e.g. restored layout), bump it.
+        if (WindowState == WindowState.Normal && Height < MinHeight)
+            Height = MinHeight;
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_layoutReady) return;
+        UiLayoutStore.Save(UiLayoutStore.Capture(this, ResultsRowDef));
     }
 
     private void SetupPulseAnimation()
@@ -86,9 +160,13 @@ public partial class MainWindow : Window
             : "Downward scan — quick visible catalog first; optional slow extended scan for hidden";
 
         ScanButton.Content = parentSelected ? "Find First Parent" : "Scan Tree (Quick)";
-        // Child Probe only applies to extended hidden pass
+        // Child Probe applies to quick (API range) and extended (API + packages)
         ProbeWindowCombo.Visibility = parentSelected ? Visibility.Collapsed : Visibility.Visible;
         ProbeWindowLabel.Visibility = parentSelected ? Visibility.Collapsed : Visibility.Visible;
+
+        // Mode-specific Max Depth defaults (always reset on switch)
+        // Find First Parent -> Unlimited; Scan Tree -> 1 level
+        MaxDepthCombo.SelectedItem = parentSelected ? MaxDepthUnlimitedItem : MaxDepth1Item;
 
         if (!_canOfferExtendedScan || parentSelected)
             ExtendedScanButton.Visibility = Visibility.Collapsed;
@@ -97,7 +175,7 @@ public partial class MainWindow : Window
         {
             DetailText.Text = parentSelected
                 ? "Enter a pID (including hidden) and find the original / first product."
-                : "Scan Tree (Quick) lists visible catalog children only — fast. Then you can run Extended for hidden.";
+                : "Scan Tree (Quick) finds visible children via catalog + API (fast). Extended adds hidden (slow).";
         }
     }
 
@@ -214,7 +292,7 @@ public partial class MainWindow : Window
             ? "Finding first parent chain (step-by-step)…"
             : extendedHidden
                 ? "Extended scan — searching for hidden children (slow)…"
-                : "Quick scan — listing visible catalog children only…";
+                : "Quick scan — visible children (catalog + API probe, no packages)…";
         StatsText.Text = "Found 0  ·  Queue 0  ·  Pages 0";
         StartPulse();
 
@@ -272,10 +350,10 @@ public partial class MainWindow : Window
                     ExtendedScanButton.Visibility = Visibility.Visible;
                     DetailText.Text =
                         $"Quick scan done — {descendants:N0} visible descendant(s) under {result.RootPid} · {result.Elapsed.TotalSeconds:0.0}s.\n" +
-                        "Click “Extended (Hidden)” to search for hidden children (can take a very long time).";
+                        "Click “Extended (Hidden)” only if you still need hidden children (can take a very long time).";
                     FooterText.Text = descendants == 0
-                        ? "Quick scan found no visible children · Extended (Hidden) may still find hidden derives — expect a long wait"
-                        : $"Quick scan finished · {descendants:N0} visible · optional Extended (Hidden) available";
+                        ? "Quick found no visible children · try larger Child Probe, or Extended (Hidden) for package-level search"
+                        : $"Quick scan finished · {descendants:N0} visible · Extended (Hidden) optional";
                 }
                 else
                 {
@@ -525,8 +603,17 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Ensure mouse wheel always scrolls the results grid (DataGrid sometimes ignores wheel).
+    /// Ensure mouse wheel always scrolls the results grid.
     /// </summary>
+    private void ResultsBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Clip DataGrid to rounded corners without OpacityMask (which breaks scrolling).
+        if (ResultsBorder.ActualWidth <= 0 || ResultsBorder.ActualHeight <= 0) return;
+        ResultsBorder.Clip = new RectangleGeometry(
+            new Rect(0, 0, ResultsBorder.ActualWidth, ResultsBorder.ActualHeight),
+            10, 10);
+    }
+
     private void ResultsGrid_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not DataGrid grid) return;
@@ -534,11 +621,14 @@ public partial class MainWindow : Window
         var scrollViewer = FindVisualChild<ScrollViewer>(grid);
         if (scrollViewer == null) return;
 
-        // Pixel-friendly scroll
-        var offset = scrollViewer.VerticalOffset - (e.Delta / 3.0);
-        if (offset < 0) offset = 0;
-        if (offset > scrollViewer.ScrollableHeight) offset = scrollViewer.ScrollableHeight;
-        scrollViewer.ScrollToVerticalOffset(offset);
+        if (e.Delta > 0)
+            scrollViewer.LineUp();
+        else
+            scrollViewer.LineDown();
+        // Extra lines for snappier feel
+        if (e.Delta > 0) { scrollViewer.LineUp(); scrollViewer.LineUp(); }
+        else { scrollViewer.LineDown(); scrollViewer.LineDown(); }
+
         e.Handled = true;
     }
 

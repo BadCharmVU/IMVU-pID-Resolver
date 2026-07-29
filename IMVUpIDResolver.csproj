@@ -6,12 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.3.0</Version>
-    <AssemblyVersion>0.3.0.0</AssemblyVersion>
-    <FileVersion>0.3.0.0</FileVersion>
+    <Version>0.3.2</Version>
+    <AssemblyVersion>0.3.2.0</AssemblyVersion>
+    <FileVersion>0.3.2.0</FileVersion>
     <Product>IMVU pID RESOLVER</Product>
     <Company>BadCharmVU</Company>
-    <Description>IMVU product derivation tree scanner (descendants under a PID)</Description>
+    <Description>Creator companion for IMVU product derivation lineage — gather pIDs of unauthorized derivatives of your own work for review and documentation.</Description>
     <RootNamespace>IMVUpIDResolver</RootNamespace>
     <AssemblyName>IMVUpIDResolver</AssemblyName>
   </PropertyGroup>

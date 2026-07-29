@@ -267,7 +267,7 @@ public sealed class DerivationTreeScanner
                     State = rootState,
                     Status = extended
                         ? "Root (extended / hidden search)"
-                        : "Root (quick · visible catalog)"
+                        : "Root (quick · visible via API)"
                 }
             };
 
@@ -277,18 +277,21 @@ public sealed class DerivationTreeScanner
             Report(progress, "Starting", rootPid, null, 0, products.Count, queue.Count, 0,
                 extended
                     ? $"Extended Scan Tree — hidden child search from {rootPid} (may take a long time)…"
-                    : $"Quick Scan Tree — visible catalog children of {rootPid}" +
-                      (rootInfo.Name != null ? $" ({rootInfo.Name})" : ""),
+                    : $"Quick Scan Tree — visible children of {rootPid}" +
+                      (rootInfo.Name != null ? $" ({rootInfo.Name})" : "") +
+                      " (catalog + API probe, no package checks)",
                 rootInfo.Name,
                 rootState);
         }
 
-        await Task.Delay(extended ? TimeSpan.FromSeconds(0.8) : TimeSpan.FromSeconds(0.5), ct)
-            .ConfigureAwait(false);
+        // Quick path: no artificial delay — catalog + chunked API should feel near-instant.
+        if (extended)
+            await Task.Delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
 
         var pagesFetched = 0;
         var cancelled = false;
-        var probeWindow = extended ? Math.Max(0, options.ChildProbeWindow) : 0;
+        // Quick: API-only probe (visible children the catalog often omits). Extended: + packages for hidden.
+        var probeWindow = Math.Max(500, options.ChildProbeWindow > 0 ? options.ChildProbeWindow : 2000);
 
         try
         {
@@ -317,58 +320,41 @@ public sealed class DerivationTreeScanner
                 }
 
                 var stepStart = Stopwatch.StartNew();
-                var isHidden = currentState.Equals("Hidden", StringComparison.OrdinalIgnoreCase);
 
                 Report(progress, "Scanning", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
                     extended
-                        ? $"Extended · level {depth} → hidden-aware children of {currentPid}"
-                        : $"Quick · level {depth} → catalog children of {currentPid}",
+                        ? $"Extended · level {depth} → children of {currentPid} (API + hidden packages)"
+                        : $"Quick · level {depth} → children of {currentPid} (catalog + API, visible)",
                     null, currentState);
 
                 IReadOnlyList<string> children;
                 try
                 {
-                    if (!extended)
-                    {
-                        // FAST PATH: public catalog only (visible products)
-                        children = await _catalog.FetchAllDirectDerivationsAsync(
-                            currentPid,
-                            onPage: async page =>
-                            {
-                                pagesFetched++;
-                                Report(progress, "Paging", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
-                                    $"Catalog page {page.Page} · {currentPid}" +
-                                    (page.TotalFound > 0 ? $" · ~{page.TotalFound:N0} listed" : " · none listed"),
-                                    null, currentState);
-                                await Task.CompletedTask;
-                            },
-                            delayBetweenPages: options.DelayBetweenPages,
-                            ct: ct).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        // SLOW PATH: catalog + forward probe for hidden
-                        children = await _catalog.FindDirectChildrenAsync(
-                            currentPid,
-                            probeWindow: probeWindow,
-                            forceProbe: true,
-                            onProbeProgress: async msg =>
-                            {
-                                Report(progress, "Probing", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
-                                    msg, null, currentState);
-                                await Task.CompletedTask;
-                            },
-                            onCatalogPage: async page =>
-                            {
-                                pagesFetched++;
-                                Report(progress, "Paging", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
-                                    $"Catalog page {page.Page} · {currentPid}",
-                                    null, currentState);
-                                await Task.CompletedTask;
-                            },
-                            delayBetweenPages: options.DelayBetweenPages,
-                            ct: ct).ConfigureAwait(false);
-                    }
+                    // Catalog is incomplete even for many VISIBLE parents (e.g. 75494037 → 0 catalog
+                    // hits while API shows multiple children). Always use forward probe for pIDs
+                    // above parent; packages only on Extended.
+                    children = await _catalog.FindDirectChildrenAsync(
+                        currentPid,
+                        probeWindow: probeWindow,
+                        forceProbe: true,
+                        includePackageProbe: extended,
+                        onProbeProgress: async msg =>
+                        {
+                            Report(progress, "Probing", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
+                                msg, null, currentState);
+                            await Task.CompletedTask;
+                        },
+                        onCatalogPage: async page =>
+                        {
+                            pagesFetched++;
+                            Report(progress, "Paging", currentPid, null, depth, products.Count, queue.Count, pagesFetched,
+                                $"Catalog page {page.Page} · {currentPid}" +
+                                (page.TotalFound > 0 ? $" · ~{page.TotalFound:N0}" : " · none in catalog"),
+                                null, currentState);
+                            await Task.CompletedTask;
+                        },
+                        delayBetweenPages: options.DelayBetweenPages,
+                        ct: ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -396,8 +382,8 @@ public sealed class DerivationTreeScanner
                     parentNode.DirectChildCount = Math.Max(parentNode.DirectChildCount, children.Count);
                     parentNode.Status = children.Count == 0 && newChildren.Count == 0
                         ? (extended
-                            ? "Leaf (no catalog/probe children)"
-                            : "Leaf (no visible catalog children)")
+                            ? "Leaf (no children found)"
+                            : "Leaf (no visible children in range)")
                         : (extended ? "Expanded (extended)" : "Expanded (visible)");
                 }
 
@@ -410,38 +396,23 @@ public sealed class DerivationTreeScanner
                     if (!seen.Add(childPid))
                         continue;
 
+                    // Quick: names already captured during API parent probe (no extra round-trip).
+                    // Extended: full info for hidden/package path.
                     string childState = extended ? "Unknown" : "Visible";
-                    string? childName = null;
-                    try
+                    string? childName = _catalog.TryGetCachedName(childPid);
+                    if (extended || string.IsNullOrEmpty(childName))
                     {
-                        if (extended)
+                        try
                         {
                             var info = await _catalog.GetProductInfoAsync(childPid, ct).ConfigureAwait(false);
-                            childState = VisibilityState(info);
-                            childName = info.Name;
+                            childName = info.Name ?? childName;
+                            if (extended)
+                                childState = VisibilityState(info);
+                            else if (!info.IsVisible || !info.ApiAuthorized)
+                                childState = VisibilityState(info);
                         }
-                        else
-                        {
-                            // Quick pass: catalog children are visible; optional light API name
-                            var parentOfChild = await _catalog.ResolveDirectParentIdAsync(
-                                childPid, allowPackage: false, ct).ConfigureAwait(false);
-                            if (parentOfChild != null)
-                            {
-                                childState = "Visible";
-                                var api = await _catalog.GetProductInfoAsync(childPid, ct).ConfigureAwait(false);
-                                if (api.ApiAuthorized)
-                                {
-                                    childName = api.Name;
-                                    childState = VisibilityState(api);
-                                }
-                            }
-                            else
-                            {
-                                childState = "Visible";
-                            }
-                        }
+                        catch { /* keep cache/defaults */ }
                     }
-                    catch { /* defaults */ }
 
                     products.Add(new DerivedProduct
                     {
@@ -461,11 +432,13 @@ public sealed class DerivationTreeScanner
                         childName, childState);
                 }
 
-                var treePace = TimeSpan.FromMilliseconds(
-                    extended ? Math.Min(200, options.MinDelayPerStep.TotalMilliseconds) : 150);
-                var remaining = treePace - stepStart.Elapsed;
-                if (remaining > TimeSpan.Zero)
-                    await Task.Delay(remaining, ct).ConfigureAwait(false);
+                // No artificial multi-second pauses on Quick tree — probe is already the wait
+                if (extended)
+                {
+                    var remaining = TimeSpan.FromMilliseconds(100) - stepStart.Elapsed;
+                    if (remaining > TimeSpan.Zero)
+                        await Task.Delay(remaining, ct).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)

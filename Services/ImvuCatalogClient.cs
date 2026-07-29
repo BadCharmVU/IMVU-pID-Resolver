@@ -44,17 +44,22 @@ public sealed class ImvuCatalogClient : IDisposable
     private readonly HttpClient _http;
     private readonly CflParentResolver _cfl;
     private readonly ConcurrentDictionary<string, string?> _parentCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string?> _nameCache = new(StringComparer.Ordinal);
 
     public ImvuCatalogClient()
     {
-        _http = new HttpClient(new HttpClientHandler
+        // High connection pool for quick child probe (many small product API GETs).
+        var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
             AllowAutoRedirect = true,
-            MaxConnectionsPerServer = 32
-        })
+            MaxConnectionsPerServer = 64,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            EnableMultipleHttp2Connections = true
+        };
+        _http = new HttpClient(handler)
         {
-            Timeout = TimeSpan.FromSeconds(15)
+            Timeout = TimeSpan.FromSeconds(12)
         };
 
         _http.DefaultRequestHeaders.TryAddWithoutValidation(
@@ -192,7 +197,8 @@ public sealed class ImvuCatalogClient : IDisposable
                 $"https://api.imvu.com/product/product-{pid}");
             req.Headers.TryAddWithoutValidation("Accept", "application/json");
 
-            using var response = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(
+                req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -250,6 +256,9 @@ public sealed class ImvuCatalogClient : IDisposable
                 }
             }
 
+            if (!string.IsNullOrWhiteSpace(name))
+                _nameCache[pid] = name;
+
             return new ProductInfo
             {
                 Pid = pid,
@@ -271,6 +280,13 @@ public sealed class ImvuCatalogClient : IDisposable
                 Error = ex.Message
             };
         }
+    }
+
+    /// <summary>Name seen during an earlier API probe/lookup (no network).</summary>
+    public string? TryGetCachedName(string pid)
+    {
+        pid = pid.Trim();
+        return _nameCache.TryGetValue(pid, out var n) ? n : null;
     }
 
     private async Task<ProductInfo?> TryGetFromDerivationTreeAsync(string pid, CancellationToken ct)
@@ -544,13 +560,14 @@ public sealed class ImvuCatalogClient : IDisposable
 
     /// <summary>
     /// Direct children: catalog first, then adaptive forward probe (only pIDs &gt; parent).
-    /// ChildProbeWindow = base chunk size &amp; empty-gap after last hit.
-    /// Progressive waves expand the search so far-away children are still found.
+    /// <paramref name="includePackageProbe"/> false = API-only (fast, visible products).
+    /// true = also check packages for 401/hidden (slow, extended scan).
     /// </summary>
     public async Task<IReadOnlyList<string>> FindDirectChildrenAsync(
         string parentPid,
         int probeWindow,
         bool forceProbe,
+        bool includePackageProbe,
         Func<string, Task>? onProbeProgress = null,
         Func<DerivedFromPage, Task>? onCatalogPage = null,
         TimeSpan? delayBetweenPages = null,
@@ -571,24 +588,44 @@ public sealed class ImvuCatalogClient : IDisposable
         if (probeWindow <= 0 || !long.TryParse(parentPid, out var baseId) || baseId <= 0)
             return ordered;
 
-        // Probe when forced (hidden) or catalog listed nothing.
-        // Child pIDs are ALWAYS higher than the parent — never scan below parent.
+        // Catalog is incomplete for many parents — probe higher pIDs only.
         var shouldProbe = forceProbe || ordered.Count == 0;
         if (!shouldProbe)
             return ordered;
 
-        // Adaptive forward search (pIDs strictly above parent only):
-        // 1) Scan in chunks of `gap` (Child Probe setting)
-        // 2) If nothing found yet, keep raising the ceiling (children can be far above)
-        // 3) After the last child hit, scan only `gap` more pIDs then stop
-        var gap = Math.Max(500, probeWindow);
+        var window = Math.Max(500, probeWindow);
+
+        // QUICK (no packages): chunked high-parallel API probe with early stop after last hit gap.
+        // Visible children cluster near the parent; do NOT grind the full window when the cluster ends.
+        if (!includePackageProbe)
+        {
+            var quickHits = await QuickProbeVisibleChildrenAsync(
+                parentPid, baseId, window, found, onProbeProgress, ct).ConfigureAwait(false);
+
+            foreach (var id in quickHits.OrderBy(x => long.Parse(x)))
+            {
+                if (found.TryAdd(id, 0))
+                    ordered.Add(id);
+            }
+
+            if (onProbeProgress != null)
+            {
+                await onProbeProgress(
+                    $"Quick scan complete for {parentPid}: {ordered.Count} visible child(ren)")
+                    .ConfigureAwait(false);
+            }
+
+            return ordered;
+        }
+
+        // Extended: adaptive (can go farther + package checks for hidden)
         var hardMax = baseId + 100_000L;
         long[] expandCeilings =
         {
-            baseId + gap,
-            baseId + gap * 3L,
-            baseId + gap * 8L,
-            baseId + Math.Max(gap * 15L, 50_000L),
+            baseId + window,
+            baseId + window * 3L,
+            baseId + window * 8L,
+            baseId + Math.Max(window * 15L, 50_000L),
             hardMax
         };
 
@@ -596,17 +633,15 @@ public sealed class ImvuCatalogClient : IDisposable
         long lastHitId = baseId;
         var expandIdx = 0;
         long ceiling = expandCeilings[0];
-        const int chunkSize = 2500; // parallel API chunk
+        const int chunkSize = 2500;
 
         while (cursor <= hardMax)
         {
             ct.ThrowIfCancellationRequested();
 
-            // Finished a quiet gap after the last known child
-            if (lastHitId > baseId && cursor > lastHitId + gap)
+            if (lastHitId > baseId && cursor > lastHitId + window)
                 break;
 
-            // Still no children: raise ceiling when current range exhausted
             if (lastHitId == baseId && cursor > ceiling)
             {
                 expandIdx++;
@@ -616,7 +651,7 @@ public sealed class ImvuCatalogClient : IDisposable
             }
 
             long targetEnd = lastHitId > baseId
-                ? Math.Min(hardMax, lastHitId + gap)
+                ? Math.Min(hardMax, lastHitId + window)
                 : Math.Min(hardMax, ceiling);
 
             if (cursor > targetEnd)
@@ -637,12 +672,13 @@ public sealed class ImvuCatalogClient : IDisposable
             if (onProbeProgress != null)
             {
                 await onProbeProgress(
-                    $"Child probe {parentPid}: pIDs {cursor:N0}–{end:N0} (above parent only) · kids {ordered.Count}")
+                    $"Extended probe {parentPid}: pIDs {cursor:N0}–{end:N0} · kids {ordered.Count}")
                     .ConfigureAwait(false);
             }
 
             var rangeHits = await ProbeRangeApiFirstAsync(
-                parentPid, cursor, end, found, onProbeProgress, ct).ConfigureAwait(false);
+                parentPid, cursor, end, found, includePackageProbe: true, onProbeProgress, ct)
+                .ConfigureAwait(false);
 
             foreach (var id in rangeHits.OrderBy(x => long.Parse(x)))
             {
@@ -666,7 +702,92 @@ public sealed class ImvuCatalogClient : IDisposable
     }
 
     /// <summary>
-    /// Scan [fromId, toId] inclusive. API-only first (fast). Collect 401s, then package-check those only.
+    /// Quick visible children: probe pIDs above parent in chunks, high concurrency, early stop.
+    /// Stops after an empty stretch past the last hit (or past parent if none found within min scan).
+    /// </summary>
+    private async Task<List<string>> QuickProbeVisibleChildrenAsync(
+        string parentPid,
+        long baseId,
+        long maxWindow,
+        ConcurrentDictionary<string, byte> already,
+        Func<string, Task>? onProbeProgress,
+        CancellationToken ct)
+    {
+        const int chunkSize = 250;
+        // After last hit, this many empty IDs ahead means the visible cluster ended.
+        var emptyGapStop = Math.Clamp((int)(maxWindow / 6), 300, 800);
+        // Always scan at least this far even if zero hits (near-parent visible kids).
+        var minScan = Math.Min(maxWindow, Math.Max(500, emptyGapStop));
+
+        var hits = new ConcurrentBag<string>();
+        long lastHitId = baseId;
+        long cursor = baseId + 1;
+        var hardEnd = baseId + maxWindow;
+        var totalDone = 0;
+
+        if (onProbeProgress != null)
+        {
+            await onProbeProgress(
+                $"Quick visible probe above {parentPid} (chunked, stops after empty gap)…")
+                .ConfigureAwait(false);
+        }
+
+        while (cursor <= hardEnd)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            // Early stop: past last hit by emptyGapStop (and past minScan if never found any)
+            if (lastHitId > baseId && cursor > lastHitId + emptyGapStop)
+                break;
+            if (lastHitId == baseId && cursor > baseId + minScan)
+            {
+                // No hits in the near window — still walk remaining window in larger chunks
+                // but keep gap-stop once we find the first cluster.
+            }
+
+            var end = Math.Min(hardEnd, cursor + chunkSize - 1);
+
+            // Once we have hits and this chunk starts past lastHit+gap, stop before scanning
+            if (lastHitId > baseId && cursor > lastHitId + emptyGapStop)
+                break;
+
+            var rangeHits = await ProbeRangeApiFirstAsync(
+                parentPid, cursor, end, already, includePackageProbe: false,
+                onProbeProgress: null, // keep UI free — report per chunk only
+                ct,
+                maxDegreeOfParallelism: 48).ConfigureAwait(false);
+
+            foreach (var id in rangeHits)
+            {
+                hits.Add(id);
+                if (long.TryParse(id, out var lid) && lid > lastHitId)
+                    lastHitId = lid;
+            }
+
+            totalDone += (int)(end - cursor + 1);
+            if (onProbeProgress != null)
+            {
+                await onProbeProgress(
+                    $"Quick · {cursor:N0}–{end:N0} · hits {hits.Count} · scanned ~{totalDone:N0}")
+                    .ConfigureAwait(false);
+            }
+
+            cursor = end + 1;
+
+            // Found cluster and finished empty tail of gap after last hit
+            if (lastHitId > baseId && cursor > lastHitId + emptyGapStop)
+                break;
+
+            // Zero hits after minScan: keep going to maxWindow so distant visible kids aren't missed,
+            // but use larger strides conceptually by just continuing chunks (already chunked).
+        }
+
+        return hits.ToList();
+    }
+
+    /// <summary>
+    /// Scan [fromId, toId] inclusive. API-only first (fast).
+    /// If includePackageProbe, also package-check 401/hidden candidates (slow).
     /// Never scans below parent — caller must pass fromId &gt; parent.
     /// </summary>
     private async Task<List<string>> ProbeRangeApiFirstAsync(
@@ -674,8 +795,10 @@ public sealed class ImvuCatalogClient : IDisposable
         long fromId,
         long toId,
         ConcurrentDictionary<string, byte> already,
+        bool includePackageProbe,
         Func<string, Task>? onProbeProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxDegreeOfParallelism = 24)
     {
         if (toId < fromId)
             return new List<string>();
@@ -684,10 +807,11 @@ public sealed class ImvuCatalogClient : IDisposable
         var needPackage = new ConcurrentBag<string>();
         var total = (int)Math.Min(int.MaxValue, toId - fromId + 1);
         var done = 0;
+        var dop = Math.Clamp(maxDegreeOfParallelism, 8, 64);
 
         await Parallel.ForEachAsync(
             LongRange(fromId, toId),
-            new ParallelOptions { MaxDegreeOfParallelism = 20, CancellationToken = ct },
+            new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = ct },
             async (id, token) =>
             {
                 var candidate = id.ToString();
@@ -698,14 +822,16 @@ public sealed class ImvuCatalogClient : IDisposable
                 }
 
                 var n = Interlocked.Increment(ref done);
-                if (n == 1 || n == total || n % 100 == 0)
+                // Rare progress only when caller asked (extended path) — avoid UI thrash on quick.
+                if (onProbeProgress != null && (n == 1 || n == total || n % 400 == 0))
                 {
-                    if (onProbeProgress != null)
+                    try
                     {
                         await onProbeProgress(
                             $"API probe {candidate} ({n:N0}/{total:N0}) · hits {hits.Count}")
                             .ConfigureAwait(false);
                     }
+                    catch { /* never fail probe on UI progress */ }
                 }
 
                 try
@@ -726,15 +852,15 @@ public sealed class ImvuCatalogClient : IDisposable
                         return;
                     }
 
-                    // 401 / other → check package (hidden product)
-                    needPackage.Add(candidate);
+                    // 401 / restricted — only extended scan checks packages
+                    if (includePackageProbe)
+                        needPackage.Add(candidate);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch { /* skip */ }
             }).ConfigureAwait(false);
 
-        // Package pass only for restricted IDs (much fewer than full window)
-        if (!needPackage.IsEmpty)
+        if (includePackageProbe && !needPackage.IsEmpty)
         {
             var pkgList = needPackage.ToArray();
             if (onProbeProgress != null)

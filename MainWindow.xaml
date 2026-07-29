@@ -3,27 +3,26 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="IMVU pID RESOLVER"
         Height="820" Width="1040"
-        MinHeight="640" MinWidth="860"
-        WindowStartupLocation="CenterScreen"
+        MinHeight="760" MinWidth="900"
+        SizeChanged="Window_SizeChanged"
+        WindowStartupLocation="Manual"
         Background="#1A1A2E"
         Foreground="#E8E8FF"
         FontFamily="Segoe UI"
-        FontSize="13">
+        FontSize="13"
+        ResizeMode="CanResizeWithGrip"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing">
     <Window.Resources>
-        <SolidColorBrush x:Key="Bg" Color="#1A1A2E"/>
-        <SolidColorBrush x:Key="Panel" Color="#12122A"/>
-        <SolidColorBrush x:Key="PanelAlt" Color="#1E1E32"/>
-        <SolidColorBrush x:Key="BorderBrushKey" Color="#3A3A58"/>
-        <SolidColorBrush x:Key="TextMuted" Color="#8A8AB0"/>
-
         <SolidColorBrush x:Key="Win11ComboBg" Color="#1E1E32"/>
         <SolidColorBrush x:Key="Win11ComboFg" Color="#E8E8FF"/>
         <SolidColorBrush x:Key="Win11ComboBorder" Color="#3A3A58"/>
         <SolidColorBrush x:Key="Win11ComboHover" Color="#2C2C48"/>
         <SolidColorBrush x:Key="Win11ComboSelected" Color="#353560"/>
         <SolidColorBrush x:Key="Win11ComboPopupBg" Color="#1A1A2E"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#8A8AB0"/>
 
-        <!-- Thin scrollbars (Companion-style) -->
+        <!-- Minimal thin scrollbars (ScrollBar only — do NOT restyle ScrollViewer; DataGrid needs stock) -->
         <SolidColorBrush x:Key="ScrollTrackBrush" Color="#1A1A2E"/>
         <SolidColorBrush x:Key="ScrollThumbBrush" Color="#4A4A6A"/>
         <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#6A6A90"/>
@@ -93,28 +92,33 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Note: do not restyle all ScrollViewers — that breaks DataGrid wheel/scroll. -->
-
-        <Style x:Key="AppButton" TargetType="Button">
+        <!-- Action buttons: 36px tall, font 13 (base 11 +2) — matches pID input -->
+        <Style x:Key="Win11Button" TargetType="Button">
             <Setter Property="Background" Value="#1E1E32"/>
             <Setter Property="Foreground" Value="#E8E8FF"/>
             <Setter Property="BorderBrush" Value="#3A3A58"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,8"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="MaxHeight" Value="36"/>
             <Setter Property="MinWidth" Value="110"/>
+            <Setter Property="Width" Value="110"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True"
+                                Height="{TemplateBinding Height}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.FontSize="{TemplateBinding FontSize}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -133,40 +137,149 @@
             </Setter>
         </Style>
 
-        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+        <Style x:Key="Win11ButtonAccent" TargetType="Button" BasedOn="{StaticResource Win11Button}">
             <Setter Property="Background" Value="#3D3D7A"/>
             <Setter Property="BorderBrush" Value="#6B6BFF"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Width" Value="Auto"/>
+            <Setter Property="MinWidth" Value="130"/>
         </Style>
 
-        <Style x:Key="ModeButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+        <Style x:Key="Win11UpdateButton" TargetType="Button" BasedOn="{StaticResource Win11Button}">
+            <Setter Property="Width" Value="Auto"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="MaxHeight" Value="28"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid SnapsToDevicePixels="True" ClipToBounds="False" Height="28">
+                            <Border x:Name="GlowRing" CornerRadius="8" BorderThickness="3"
+                                    Background="Transparent" Visibility="Collapsed" IsHitTestVisible="False"
+                                    Panel.ZIndex="0" Margin="-3">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#D0D0FF" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
+                                </Border.Effect>
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush SpreadMethod="Repeat" StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#FFFFFF" Offset="0"/>
+                                        <GradientStop Color="#C8C8FF" Offset="0.2"/>
+                                        <GradientStop Color="#1A1A2E" Offset="0.4"/>
+                                        <GradientStop Color="#FFFFFF" Offset="0.6"/>
+                                        <GradientStop Color="#1A1A2E" Offset="0.8"/>
+                                        <GradientStop Color="#FFFFFF" Offset="1"/>
+                                        <LinearGradientBrush.RelativeTransform>
+                                            <RotateTransform x:Name="BotGlowRotate" CenterX="0.5" CenterY="0.5"/>
+                                        </LinearGradientBrush.RelativeTransform>
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                            </Border>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                    CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="0"
+                                    Panel.ZIndex="1" SnapsToDevicePixels="True" Height="28">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2C2C48"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#5050A0"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#161628"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Mode cards: left-aligned multi-line content, larger -->
+        <Style x:Key="ModeButton" TargetType="Button">
+            <Setter Property="Background" Value="#1E1E32"/>
+            <Setter Property="Foreground" Value="#E8E8FF"/>
+            <Setter Property="BorderBrush" Value="#3A3A58"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="16,12"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2C2C48"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#5050A0"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#161628"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
+        <!-- Text field: full-height content host so digits are never clipped to dots -->
         <Style x:Key="FieldTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="#12122A"/>
             <Setter Property="Foreground" Value="#F0F0FF"/>
             <Setter Property="BorderBrush" Value="#3A3A58"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Padding" Value="10,0"/>
             <Setter Property="CaretBrush" Value="#F0F0FF"/>
             <Setter Property="SelectionBrush" Value="#5050A0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" SnapsToDevicePixels="True"
+                                Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          VerticalAlignment="Center"
+                                          Margin="0"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="Win11ComboBoxItem" TargetType="ComboBoxItem">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource Win11ComboFg}"/>
             <Setter Property="Padding" Value="10,7"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="11"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBoxItem">
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                                CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="Center"/>
                         </Border>
@@ -184,7 +297,7 @@
         </Style>
 
         <ControlTemplate x:Key="Win11ComboBoxToggleButtonTemplate" TargetType="ToggleButton">
-            <Border x:Name="Bd" Background="Transparent" SnapsToDevicePixels="True"/>
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" SnapsToDevicePixels="True"/>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource Win11ComboHover}"/>
@@ -199,18 +312,19 @@
             <Setter Property="Foreground" Value="{StaticResource Win11ComboFg}"/>
             <Setter Property="Background" Value="{StaticResource Win11ComboBg}"/>
             <Setter Property="BorderBrush" Value="{StaticResource Win11ComboBorder}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="MinHeight" Value="32"/>
-            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinHeight" Value="28"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Padding" Value="10,0"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="ItemContainerStyle" Value="{StaticResource Win11ComboBoxItem}"/>
             <Setter Property="MaxDropDownHeight" Value="240"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
-                        <Grid SnapsToDevicePixels="True">
+                        <Grid SnapsToDevicePixels="True" Height="28">
                             <ToggleButton x:Name="ToggleButton"
                                           Template="{StaticResource Win11ComboBoxToggleButtonTemplate}"
                                           Focusable="False"
@@ -219,11 +333,11 @@
                             <Border x:Name="Chrome" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="8" IsHitTestVisible="False"/>
+                                    CornerRadius="6" IsHitTestVisible="False"/>
                             <Grid Margin="1">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="22"/>
+                                    <ColumnDefinition Width="20"/>
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter x:Name="ContentSite" Grid.Column="0"
                                                   Margin="{TemplateBinding Padding}"
@@ -242,7 +356,7 @@
                                    Focusable="False" PopupAnimation="Fade">
                                 <Border Background="{StaticResource Win11ComboPopupBg}"
                                         BorderBrush="{StaticResource Win11ComboBorder}"
-                                        BorderThickness="1" CornerRadius="8"
+                                        BorderThickness="1" CornerRadius="6"
                                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                         Margin="0,2,0,0" Padding="2">
                                     <ScrollViewer SnapsToDevicePixels="True">
@@ -270,294 +384,321 @@
         <Style TargetType="ComboBox" BasedOn="{StaticResource Win11ComboBox}"/>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <!-- Outer: content expands; footer always on bottom of window -->
+    <Grid x:Name="RootGrid" Margin="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*" MinHeight="280"/>
+            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,12">
-            <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="IMVU pID RESOLVER"
-                           FontSize="24" FontWeight="SemiBold" Foreground="#F2F2FF"/>
-                <TextBlock x:Name="SubtitleText"
-                           Text="Choose a mode, enter a pID, run the scan"
-                           FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
-            </StackPanel>
-            <TextBlock DockPanel.Dock="Right" Text="v0.3.0" VerticalAlignment="Top"
-                       HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}"
-                       FontSize="11" Margin="12,6,0,0"/>
-        </DockPanel>
+        <Grid x:Name="MainContentGrid" Grid.Row="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <!-- Results: star height. Min = column header + 3 data rows + border -->
+                <RowDefinition x:Name="ResultsRowDef" Height="*" MinHeight="124"/>
+            </Grid.RowDefinitions>
 
-        <!-- Mode choice -->
-        <Border Grid.Row="1" Background="#1E1E32" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="10" Padding="12" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="12"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+            <!-- Header -->
+            <DockPanel x:Name="HeaderPanel" Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="IMVU pID RESOLVER"
+                               FontSize="22" FontWeight="SemiBold" Foreground="#F2F2FF"/>
+                    <TextBlock x:Name="SubtitleText"
+                               Text="Choose a mode, enter a pID, run the scan"
+                               FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Button x:Name="UpdateBtn" DockPanel.Dock="Right"
+                        Content="v0.3.1 - Up To Date"
+                        Style="{StaticResource Win11UpdateButton}"
+                        VerticalAlignment="Top" HorizontalAlignment="Right"
+                        Margin="12,2,0,0" Click="UpdateBtn_Click"/>
+            </DockPanel>
 
-                <Button x:Name="ModeParentButton" Grid.Column="0"
-                        Style="{StaticResource ModeButton}"
-                        Click="ModeParentButton_Click">
-                    <StackPanel>
-                        <TextBlock Text="Find First Parent" FontWeight="SemiBold" FontSize="14"/>
-                        <TextBlock Text="Walk upward → original / first product (includes hidden parents)"
-                                   FontSize="11" Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                    </StackPanel>
-                </Button>
+            <!-- Mode choice -->
+            <Border x:Name="ModeSection" Grid.Row="1" Background="#1E1E32" BorderBrush="#3A3A58" BorderThickness="1"
+                    CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ModeParentButton" Grid.Column="0"
+                            Style="{StaticResource ModeButton}" Click="ModeParentButton_Click">
+                        <StackPanel>
+                            <TextBlock Text="Find First Parent" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Text="Walk upward to the original / first product (includes hidden parents)"
+                                       FontSize="11" Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ModeTreeButton" Grid.Column="2"
+                            Style="{StaticResource ModeButton}" Click="ModeTreeButton_Click">
+                        <StackPanel>
+                            <TextBlock Text="Scan Tree" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Text="Walk downward — quick visible children, optional extended for hidden"
+                                       FontSize="11" Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
 
-                <Button x:Name="ModeTreeButton" Grid.Column="2"
-                        Style="{StaticResource ModeButton}"
-                        Click="ModeTreeButton_Click">
-                    <StackPanel>
-                        <TextBlock Text="Scan Tree" FontWeight="SemiBold" FontSize="14"/>
-                        <TextBlock Text="Walk downward → all catalog derivations under this pID"
-                                   FontSize="11" Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                    </StackPanel>
-                </Button>
-            </Grid>
-        </Border>
+            <!-- Input + run: label on its own row; input & buttons share one row for vertical align -->
+            <Border x:Name="InputSection" Grid.Row="2" Background="#1E1E32" BorderBrush="#3A3A58" BorderThickness="1"
+                    CornerRadius="10" Padding="14" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-        <!-- Input + run -->
-        <Border Grid.Row="2" Background="#1E1E32" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="10" Padding="14" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,12,0">
-                    <TextBlock Text="Product ID (pID)" FontSize="11"
+                    <TextBlock Grid.Row="0" Grid.Column="0"
+                               Text="Product ID (pID)" FontSize="11"
                                Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
-                    <TextBox x:Name="PidInput" Style="{StaticResource FieldTextBox}"
-                             FontSize="16" FontWeight="SemiBold" Height="40"
-                             VerticalContentAlignment="Center" KeyDown="PidInput_KeyDown"/>
-                </StackPanel>
 
-                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
-                            VerticalAlignment="Bottom" Margin="0,18,8,0">
-                    <Button x:Name="ScanButton"
-                            Content="Find First Parent" Style="{StaticResource AccentButton}"
-                            MinWidth="150" Height="40"
-                            Click="ScanButton_Click"/>
-                    <Button x:Name="ExtendedScanButton"
-                            Content="Extended (Hidden)"
-                            Style="{StaticResource AppButton}"
-                            MinWidth="140" Height="40" Margin="8,0,0,0"
+                    <TextBox x:Name="PidInput" Grid.Row="1" Grid.Column="0"
+                             Style="{StaticResource FieldTextBox}"
+                             FontSize="15" FontWeight="SemiBold"
+                             Height="36" MinHeight="36"
+                             Margin="0,0,12,0"
+                             VerticalAlignment="Center"
+                             VerticalContentAlignment="Center"
+                             KeyDown="PidInput_KeyDown"/>
+
+                    <Button x:Name="ScanButton" Grid.Row="1" Grid.Column="1"
+                            Content="Find First Parent" Style="{StaticResource Win11ButtonAccent}"
+                            Margin="0,0,8,0" VerticalAlignment="Center" Click="ScanButton_Click"/>
+                    <Button x:Name="ExtendedScanButton" Grid.Row="1" Grid.Column="2"
+                            Content="Extended (Hidden)" Style="{StaticResource Win11Button}"
+                            Width="Auto" MinWidth="150"
+                            Margin="0,0,8,0" VerticalAlignment="Center"
                             Visibility="Collapsed"
-                            ToolTip="Slow search for hidden children after a quick catalog scan"
+                            ToolTip="Slow search for hidden children after a quick scan"
                             Click="ExtendedScanButton_Click"/>
-                </StackPanel>
-                <Button x:Name="CancelButton" Grid.Row="0" Grid.Column="2"
-                        Content="Cancel" Style="{StaticResource AppButton}"
-                        MinWidth="110" Height="40" Margin="0,18,0,0"
-                        VerticalAlignment="Bottom" IsEnabled="False"
-                        Click="CancelButton_Click"/>
+                    <Button x:Name="CancelButton" Grid.Row="1" Grid.Column="3"
+                            Content="Cancel" Style="{StaticResource Win11Button}"
+                            VerticalAlignment="Center"
+                            IsEnabled="False" Click="CancelButton_Click"/>
 
-                <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                            Orientation="Horizontal" Margin="0,12,0,0">
-                    <TextBlock Text="Pace" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextMuted}" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="PaceCombo" Width="170" SelectedIndex="1">
-                        <ComboBoxItem Content="Steady (1.5s)" Tag="1.5"/>
-                        <ComboBoxItem Content="Deliberate (2.5s)" Tag="2.5"/>
-                        <ComboBoxItem Content="Dramatic (4s)" Tag="4"/>
-                        <ComboBoxItem Content="Slow cinema (6s)" Tag="6"/>
-                    </ComboBox>
+                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4"
+                                Orientation="Horizontal" Margin="0,12,0,0">
+                        <TextBlock Text="Pace" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextMuted}" Margin="0,0,8,0" FontSize="11"/>
+                        <ComboBox x:Name="PaceCombo" Width="150" SelectedIndex="1">
+                            <ComboBoxItem Content="Steady (1.5s)" Tag="1.5"/>
+                            <ComboBoxItem Content="Deliberate (2.5s)" Tag="2.5"/>
+                            <ComboBoxItem Content="Dramatic (4s)" Tag="4"/>
+                            <ComboBoxItem Content="Slow cinema (6s)" Tag="6"/>
+                        </ComboBox>
 
-                    <TextBlock x:Name="MaxDepthLabel" Text="Max Depth" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextMuted}" Margin="18,0,8,0"/>
-                    <ComboBox x:Name="MaxDepthCombo" Width="130" SelectedIndex="0">
-                        <ComboBoxItem Content="Unlimited" Tag="0"/>
-                        <ComboBoxItem Content="1 level" Tag="1"/>
-                        <ComboBoxItem Content="2 levels" Tag="2"/>
-                        <ComboBoxItem Content="3 levels" Tag="3"/>
-                        <ComboBoxItem Content="5 levels" Tag="5"/>
-                        <ComboBoxItem Content="10 levels" Tag="10"/>
-                    </ComboBox>
+                        <TextBlock x:Name="MaxDepthLabel" Text="Max Depth" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextMuted}" Margin="16,0,8,0" FontSize="11"/>
+                        <ComboBox x:Name="MaxDepthCombo" Width="120" SelectedIndex="0">
+                            <ComboBoxItem x:Name="MaxDepthUnlimitedItem" Content="Unlimited" Tag="0"/>
+                            <ComboBoxItem x:Name="MaxDepth1Item" Content="1 level" Tag="1"/>
+                            <ComboBoxItem Content="2 levels" Tag="2"/>
+                            <ComboBoxItem Content="3 levels" Tag="3"/>
+                            <ComboBoxItem Content="5 levels" Tag="5"/>
+                            <ComboBoxItem Content="10 levels" Tag="10"/>
+                        </ComboBox>
 
-                    <TextBlock x:Name="MaxProductsLabel" Text="Safety Cap" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextMuted}" Margin="18,0,8,0"/>
-                    <ComboBox x:Name="MaxProductsCombo" Width="140" SelectedIndex="0">
-                        <ComboBoxItem Content="500 pIDs" Tag="500"/>
-                        <ComboBoxItem Content="2,000 pIDs" Tag="2000"/>
-                        <ComboBoxItem Content="5,000 pIDs" Tag="5000"/>
-                        <ComboBoxItem Content="25,000 pIDs" Tag="25000"/>
-                        <ComboBoxItem Content="No cap" Tag="0"/>
-                    </ComboBox>
+                        <TextBlock x:Name="MaxProductsLabel" Text="Safety Cap" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextMuted}" Margin="16,0,8,0" FontSize="11"/>
+                        <ComboBox x:Name="MaxProductsCombo" Width="120" SelectedIndex="0">
+                            <ComboBoxItem Content="500 pIDs" Tag="500"/>
+                            <ComboBoxItem Content="2,000 pIDs" Tag="2000"/>
+                            <ComboBoxItem Content="5,000 pIDs" Tag="5000"/>
+                            <ComboBoxItem Content="25,000 pIDs" Tag="25000"/>
+                            <ComboBoxItem Content="No cap" Tag="0"/>
+                        </ComboBox>
 
-                    <TextBlock x:Name="ProbeWindowLabel" Text="Child Probe" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextMuted}" Margin="18,0,8,0"
-                               ToolTip="EXTENDED SCAN ONLY: how far above each parent pID to search for hidden children (catalog cannot list them). Can take a very long time."/>
-                    <ComboBox x:Name="ProbeWindowCombo" Width="150" SelectedIndex="1"
-                              ToolTip="Used only by Extended (Hidden) scan. Searches higher pIDs than the parent. Not used in the quick visible scan.">
-                        <ComboBoxItem Content="2,000 Ahead" Tag="2000"/>
-                        <ComboBoxItem Content="5,000 Ahead" Tag="5000"/>
-                        <ComboBoxItem Content="10,000 Ahead" Tag="10000"/>
-                        <ComboBoxItem Content="25,000 Ahead" Tag="25000"/>
-                    </ComboBox>
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <!-- Live status theater -->
-        <Border Grid.Row="3" Background="#0E0E20" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="10" Padding="12" Margin="0,0,0,10">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <DockPanel Grid.Row="0">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                        <Ellipse x:Name="PulseDot" Width="10" Height="10" Fill="#4A4A6A"
-                                 Margin="0,0,10,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="PhaseText" Text="Idle" FontWeight="SemiBold"
-                                   FontSize="14" Foreground="#C8C8FF" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="ModeBadge" Text="  ·  Find First Parent"
-                                   FontSize="12" Foreground="#6B6BFF" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock x:Name="StatsText" DockPanel.Dock="Right" HorizontalAlignment="Right"
-                               Text="Found 0  ·  Queue 0  ·  Pages 0"
-                               Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
-                </DockPanel>
-
-                <TextBlock Grid.Row="1" x:Name="CurrentPidText" Text="—"
-                           FontFamily="Consolas" FontSize="26" FontWeight="Bold"
-                           Foreground="#8A8AFF" Margin="0,8,0,2" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Grid.Row="2" x:Name="DetailText"
-                           Text="Select a mode, enter a pID, then Start scan."
-                           Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                <ProgressBar Grid.Row="3" x:Name="ScanProgressBar" Height="8"
-                             Minimum="0" Maximum="100" Value="0"
-                             Background="#1A1A30" BorderThickness="0" Foreground="#6B6BFF"/>
-            </Grid>
-        </Border>
-
-        <!-- List preview + actions -->
-        <Border Grid.Row="4" Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="10" Padding="12" Margin="0,0,0,10">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <Grid Grid.Row="0" Margin="0,0,0,8">
-                    <TextBlock Text="pID List:" Foreground="{StaticResource TextMuted}"
-                               VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="ClearButton" Content="Clear"
-                                Style="{StaticResource AppButton}" Width="110" Height="32"
-                                Margin="0,0,8,0" Click="ClearButton_Click"/>
-                        <Button x:Name="SaveListButton" Content="Save List"
-                                Style="{StaticResource AppButton}" Width="110" Height="32"
-                                Margin="0,0,8,0" IsEnabled="False" Click="SaveListButton_Click"/>
-                        <Button x:Name="CopyPidsButton" Content="Copy pID's"
-                                Style="{StaticResource AppButton}" Width="110" Height="32"
-                                IsEnabled="False" Click="CopyPidsButton_Click"/>
+                        <TextBlock x:Name="ProbeWindowLabel" Text="Child Probe" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextMuted}" Margin="16,0,8,0" FontSize="11"/>
+                        <ComboBox x:Name="ProbeWindowCombo" Width="130" SelectedIndex="0">
+                            <ComboBoxItem Content="2,000 Ahead" Tag="2000"/>
+                            <ComboBoxItem Content="5,000 Ahead" Tag="5000"/>
+                            <ComboBoxItem Content="10,000 Ahead" Tag="10000"/>
+                            <ComboBoxItem Content="25,000 Ahead" Tag="25000"/>
+                        </ComboBox>
                     </StackPanel>
                 </Grid>
-                <TextBox x:Name="PidListOutput" Grid.Row="1" Style="{StaticResource FieldTextBox}"
-                         Height="64" TextWrapping="Wrap" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" IsReadOnly="True"
-                         FontFamily="Consolas" FontSize="12"/>
-            </Grid>
-        </Border>
+            </Border>
 
-        <!-- Results table (primary, larger by default) -->
-        <Border Grid.Row="5" Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="10" Padding="0" Margin="0,0,0,8" MinHeight="280"
-                ClipToBounds="True">
-            <DataGrid x:Name="ResultsGrid"
-                      AutoGenerateColumns="False" IsReadOnly="True"
-                      CanUserAddRows="False" CanUserDeleteRows="False"
-                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                      AlternatingRowBackground="#16162C" Background="Transparent"
-                      Foreground="#E8E8FF" BorderThickness="0" RowBackground="#0E0E20"
-                      HorizontalGridLinesBrush="#2A2A44" SelectionMode="Single"
-                      SelectionUnit="FullRow" FontSize="14"
-                      Cursor="Hand"
-                      VerticalAlignment="Stretch"
-                      ScrollViewer.CanContentScroll="True"
-                      ScrollViewer.VerticalScrollBarVisibility="Auto"
-                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                      EnableRowVirtualization="True"
-                      VirtualizingPanel.IsVirtualizing="True"
-                      VirtualizingPanel.ScrollUnit="Pixel"
-                      PreviewMouseLeftButtonUp="ResultsGrid_PreviewMouseLeftButtonUp"
-                      SelectionChanged="ResultsGrid_SelectionChanged"
-                      PreviewMouseWheel="ResultsGrid_PreviewMouseWheel">
-                <DataGrid.ColumnHeaderStyle>
-                    <Style TargetType="DataGridColumnHeader">
-                        <Setter Property="Background" Value="#1E1E32"/>
-                        <Setter Property="Foreground" Value="#B0B0D8"/>
-                        <Setter Property="Padding" Value="10,8"/>
-                        <Setter Property="BorderBrush" Value="#3A3A58"/>
-                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                        <Setter Property="FontWeight" Value="SemiBold"/>
-                        <Setter Property="FontSize" Value="13"/>
-                    </Style>
-                </DataGrid.ColumnHeaderStyle>
-                <DataGrid.CellStyle>
-                    <Style TargetType="DataGridCell">
-                        <Setter Property="Padding" Value="8,6"/>
-                        <Setter Property="BorderThickness" Value="0"/>
-                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                        <Style.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Background" Value="#3D3D7A"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </DataGrid.CellStyle>
-                <DataGrid.RowStyle>
-                    <Style TargetType="DataGridRow">
-                        <Setter Property="Cursor" Value="Hand"/>
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#222240"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </DataGrid.RowStyle>
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Depth" Binding="{Binding Depth}" Width="60"/>
-                    <DataGridTextColumn Header="pID" Binding="{Binding Pid}" Width="120"/>
-                    <DataGridTextColumn Header="Parent" Binding="{Binding ParentPid}" Width="120"/>
-                    <DataGridTextColumn Header="State" Binding="{Binding State}" Width="80"/>
-                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
-                    <DataGridTextColumn Header="Children" Binding="{Binding DirectChildCount}" Width="80"/>
-                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150"/>
-                </DataGrid.Columns>
-            </DataGrid>
-        </Border>
+            <!-- Live status -->
+            <Border x:Name="StatusSection" Grid.Row="3" Background="#0E0E20" BorderBrush="#3A3A58" BorderThickness="1"
+                    CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                            <Ellipse x:Name="PulseDot" Width="10" Height="10" Fill="#4A4A6A"
+                                     Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PhaseText" Text="Idle" FontWeight="SemiBold"
+                                       FontSize="13" Foreground="#C8C8FF" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="ModeBadge" Text="  ·  Find First Parent"
+                                       FontSize="12" Foreground="#6B6BFF" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="StatsText" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                   Text="Found 0  ·  Queue 0  ·  Pages 0"
+                                   Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="11"/>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" x:Name="CurrentPidText" Text="—"
+                               FontFamily="Consolas" FontSize="24" FontWeight="Bold"
+                               Foreground="#8A8AFF" Margin="0,8,0,2" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" x:Name="DetailText"
+                               Text="Select a mode, enter a pID, then start."
+                               Foreground="#A0A0C8" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12"/>
+                    <Border Grid.Row="3" Height="8" Background="#1A1A30" CornerRadius="4" ClipToBounds="True">
+                        <ProgressBar x:Name="ScanProgressBar" Height="8" Minimum="0" Maximum="100" Value="0"
+                                     Background="Transparent" BorderThickness="0" Foreground="#6B6BFF"/>
+                    </Border>
+                </Grid>
+            </Border>
 
-        <!-- Always-visible status bar (copy confirmations land here) -->
-        <Border Grid.Row="6" Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
-                CornerRadius="6" Padding="12,8" Margin="0,0,0,0">
+            <!-- Discovered pID list (fixed Auto height — never compressed by resize) -->
+            <Border x:Name="ListSection" Grid.Row="4" Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
+                    CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
+                        <TextBlock Text="Discovered pID's:" Foreground="{StaticResource TextMuted}"
+                                   VerticalAlignment="Center" FontSize="11"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="ClearButton" Content="Clear"
+                                    Style="{StaticResource Win11Button}" Margin="0,0,8,0"
+                                    Click="ClearButton_Click"/>
+                            <Button x:Name="SaveListButton" Content="Save List"
+                                    Style="{StaticResource Win11Button}" Margin="0,0,8,0"
+                                    IsEnabled="False" Click="SaveListButton_Click"/>
+                            <Button x:Name="CopyPidsButton" Content="Copy pID's"
+                                    Style="{StaticResource Win11Button}"
+                                    IsEnabled="False" Click="CopyPidsButton_Click"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- Same left padding/alignment as results grid cells (10), font 12+2=14 -->
+                    <TextBox x:Name="PidListOutput" Grid.Row="1" Style="{StaticResource FieldTextBox}"
+                             Height="56" TextWrapping="Wrap" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" IsReadOnly="True"
+                             FontFamily="Consolas" FontSize="14"
+                             Padding="10,8"
+                             VerticalContentAlignment="Top"/>
+                </Grid>
+            </Border>
+
+            <!-- Results: free star height; min = header + 3 rows + borders; scrollbar always on -->
+            <Border x:Name="ResultsBorder" Grid.Row="5"
+                    Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
+                    CornerRadius="10" Padding="0" MinHeight="124"
+                    ClipToBounds="True"
+                    SizeChanged="ResultsBorder_SizeChanged">
+                <DataGrid x:Name="ResultsGrid"
+                          AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="None"
+                          AlternatingRowBackground="#16162C" Background="#0E0E20"
+                          Foreground="#E8E8FF" BorderThickness="0" RowBackground="#0E0E20"
+                          SelectionMode="Single" SelectionUnit="FullRow" FontSize="13"
+                          Cursor="Hand"
+                          ScrollViewer.CanContentScroll="True"
+                          ScrollViewer.VerticalScrollBarVisibility="Visible"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          RowHeight="30"
+                          PreviewMouseLeftButtonUp="ResultsGrid_PreviewMouseLeftButtonUp"
+                          SelectionChanged="ResultsGrid_SelectionChanged"
+                          PreviewMouseWheel="ResultsGrid_PreviewMouseWheel">
+                    <DataGrid.ColumnHeaderStyle>
+                        <Style TargetType="DataGridColumnHeader">
+                            <Setter Property="Background" Value="#1E1E32"/>
+                            <Setter Property="Foreground" Value="#B0B0D8"/>
+                            <Setter Property="Padding" Value="10,0"/>
+                            <Setter Property="Height" Value="32"/>
+                            <Setter Property="BorderBrush" Value="#3A3A58"/>
+                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="FontSize" Value="12"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                        </Style>
+                    </DataGrid.ColumnHeaderStyle>
+                    <DataGrid.CellStyle>
+                        <Style TargetType="DataGridCell">
+                            <Setter Property="Padding" Value="10,0"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="DataGridCell">
+                                        <Border Background="{TemplateBinding Background}"
+                                                Padding="{TemplateBinding Padding}"
+                                                SnapsToDevicePixels="True">
+                                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="#3D3D7A"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.CellStyle>
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow">
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Height" Value="30"/>
+                            <Setter Property="SnapsToDevicePixels" Value="True"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#222240"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Depth" Binding="{Binding Depth}" Width="60"/>
+                        <DataGridTextColumn Header="pID" Binding="{Binding Pid}" Width="120"/>
+                        <DataGridTextColumn Header="Parent" Binding="{Binding ParentPid}" Width="120"/>
+                        <DataGridTextColumn Header="State" Binding="{Binding State}" Width="80"/>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn Header="Children" Binding="{Binding DirectChildCount}" Width="80"/>
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+        </Grid>
+
+        <!-- Footer always attached to bottom of window -->
+        <Border x:Name="FooterBorder" Grid.Row="1" Background="#12122A" BorderBrush="#3A3A58" BorderThickness="1"
+                CornerRadius="8" Padding="12,8" Margin="0,10,0,0" MinHeight="36">
             <TextBlock x:Name="FooterText"
-                       Text="Ready · click a result row to copy that pID · Find First Parent then Scan Tree on the first product"
+                       Text="Ready · click a result row to copy that pID"
                        FontSize="12" FontWeight="SemiBold"
-                       Foreground="#B8B8E0" TextWrapping="Wrap"/>
+                       Foreground="#B8B8E0" TextWrapping="Wrap"
+                       VerticalAlignment="Center"/>
         </Border>
     </Grid>
 </Window>
